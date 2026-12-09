@@ -397,6 +397,18 @@ errors.report_all(|error| {
 });
 ```
 
+To send a failure's stack trace too, call `record_traces`. Laravel then records a stack trace for every new error and panic, outside debug mode too, and `frames()` returns it, starting at the `?` that converted the error or the line that panicked. Each frame has the function's name and, when the binary has debug info, its file, line, and column:
+
+```rust
+errors.record_traces().report_all(|error| {
+    for frame in error.frames() {
+        // frame.function, frame.file, frame.line, frame.column...
+    }
+});
+```
+
+Recording a stack trace takes microseconds. Naming its frames reads the binary's debug info, so `frames()` does that work only for the errors you report. Release builds leave debug info out by default, so add `debug = "limited"` to the `[profile.release]` section of your `Cargo.toml` for files and lines.
+
 If your error tracker integrates with `tracing`, such as Sentry, you don't need a custom reporter. Laravel logs every failure at the `error` level, so [adding the tracker's tracing layer](logging.md#sentry) captures them automatically.
 
 <a name="ignoring-errors-by-type"></a>
@@ -484,6 +496,7 @@ Inside reporters, responders, and tests, you may inspect a `laravel::Error` with
 | `downcast_ref::<PaymentError>()` | The underlying `PaymentError`, if it is one. |
 | `chain()` | Its context messages, followed by the error and its causes. |
 | `location()` | Where it was created (for example, `src/http/handlers/orders.rs:42:31`). |
+| `frames()` | Its stack trace, when Laravel [recorded one](#reporting-errors). |
 
 <a name="testing-errors"></a>
 ## Testing errors

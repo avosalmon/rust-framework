@@ -98,15 +98,27 @@ pub struct Reporter {
     statuses: Vec<(Find, StatusCode)>,
     ignored: Vec<Matches>,
     reporters: Vec<Report>,
+    records_traces: bool,
 }
 
 impl Reporter {
-    pub const fn new(statuses: Vec<(Find, StatusCode)>, ignored: Vec<Matches>, reporters: Vec<Report>) -> Self {
+    pub const fn new(
+        statuses: Vec<(Find, StatusCode)>,
+        ignored: Vec<Matches>,
+        reporters: Vec<Report>,
+        records_traces: bool,
+    ) -> Self {
         Self {
             statuses,
             ignored,
             reporters,
+            records_traces,
         }
+    }
+
+    /// Whether new errors and panics record their stack traces for the reporters, outside debug mode too.
+    pub const fn records_traces(&self) -> bool {
+        self.records_traces
     }
 
     /// The status the error responds with, and the error whose type gave it, when its type did.
@@ -156,6 +168,7 @@ impl std::fmt::Debug for Reporter {
             .field("statuses", &self.statuses.len())
             .field("ignored", &self.ignored.len())
             .field("reporters", &self.reporters.len())
+            .field("records_traces", &self.records_traces)
             .finish()
     }
 }

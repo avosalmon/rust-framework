@@ -1507,6 +1507,76 @@ async fn a_reporter_that_panics_doesnt_stop_the_response() {
         .assert_see("no recommendations today");
 }
 
+const LOAD_ORDER_LINE: u32 = line!() + 2;
+async fn load_order() -> laravel::Result<String> {
+    Ok(std::fs::read_to_string("/missing/order.json")?)
+}
+
+fn traces_app(record_traces: bool, frames: Arc<Mutex<Vec<Vec<laravel::errors::Frame>>>>) -> Application {
+    Application::configure()
+        .replace_env(Env::from_iter([("APP_DEBUG", "false")]))
+        .with_routing(|routing, _| {
+            routing.routes(|route: &mut Router| {
+                route.get("/order", load_order);
+                route.get("/report", show_report);
+            });
+        })
+        .with_errors(move |errors, _| {
+            if record_traces {
+                errors.record_traces();
+            }
+            errors.report_all(move |error| frames.lock().unwrap().push(error.frames()));
+        })
+        .create()
+}
+
+#[tokio::test]
+async fn reporters_read_the_frames_of_errors_and_panics_outside_debug_mode() {
+    let frames = Arc::new(Mutex::new(Vec::new()));
+    let app = traces_app(true, Arc::clone(&frames));
+
+    app.get("/order").await.assert_internal_server_error();
+    app.get("/report").await.assert_internal_server_error();
+
+    let frames = frames.lock().unwrap();
+    let origins: Vec<_> = frames
+        .iter()
+        .map(|frames| {
+            let origin = frames.first().expect("the report has frames");
+            (
+                origin
+                    .file
+                    .as_deref()
+                    .is_some_and(|file| file.ends_with("tests/errors.rs")),
+                origin.line,
+                origin.function.clone().unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        origins.iter().map(|(file, line, _)| (*file, *line)).collect::<Vec<_>>(),
+        [(true, Some(LOAD_ORDER_LINE)), (true, Some(PANIC_LINE))],
+        "{origins:#?}"
+    );
+    assert!(origins[0].2.contains("load_order"), "{origins:#?}");
+    assert!(origins[1].2.contains("show_report"), "{origins:#?}");
+    assert!(
+        frames.iter().all(|frames| frames.len() > 1),
+        "the frames go past the origin"
+    );
+}
+
+#[tokio::test]
+async fn errors_have_no_frames_unless_traces_are_recorded() {
+    let frames = Arc::new(Mutex::new(Vec::new()));
+    let app = traces_app(false, Arc::clone(&frames));
+
+    app.get("/order").await.assert_internal_server_error();
+    app.get("/report").await.assert_internal_server_error();
+
+    assert_eq!(*frames.lock().unwrap(), [Vec::new(), Vec::new()]);
+}
+
 const CSP_NONCE: &str = "r4nd0m-n0nce";
 
 #[laravel::http::middleware]

@@ -311,6 +311,74 @@ impl Error {
 
         (backtrace.status() == BacktraceStatus::Captured).then_some(backtrace)
     }
+
+    /// Returns the stack trace Laravel recorded where the error was created, or where its panic
+    /// happened, innermost frame first. The frames start at the error's origin, the `?` or the
+    /// panic, so the frames of the code that recorded the stack trace are left out.
+    ///
+    /// Laravel records stack traces in debug mode, and when the application asks with
+    /// `Errors::record_traces`. Otherwise, the list is empty. Unlike
+    /// [`backtrace`](Self::backtrace), it doesn't depend on the `RUST_BACKTRACE` or
+    /// `RUST_LIB_BACKTRACE` environment variable.
+    ///
+    /// Each call reads the binary's debug info to name the frames, so call it for the errors you
+    /// report. A release build has a frame's file and line only with debug info, such as
+    /// `debug = "limited"` in its Cargo profile.
+    #[must_use]
+    pub fn frames(&self) -> Vec<Frame> {
+        let Some(trace) = &self.0.trace else {
+            return Vec::new();
+        };
+        let mut trace = trace.as_ref().clone();
+        trace.resolve();
+        let mut frames: Vec<Frame> = trace
+            .frames()
+            .iter()
+            .flat_map(backtrace::BacktraceFrame::symbols)
+            .map(|symbol| Frame {
+                function: symbol.name().map(|name| format!("{name:#}")),
+                file: symbol.filename().map(|file| file.to_string_lossy().into_owned()),
+                line: symbol.lineno(),
+                column: symbol.colno(),
+            })
+            .collect();
+
+        let origin = self
+            .location()
+            .map(|location| (location.file(), location.line()))
+            .or_else(|| {
+                let location = self.downcast_ref::<crate::errors::panic::Panic>()?.location()?;
+                Some((location.file.as_str(), location.line))
+            });
+        let at_origin = origin.and_then(|(file, line)| {
+            frames.iter().position(|frame| {
+                frame.line == Some(line)
+                    && frame
+                        .file
+                        .as_deref()
+                        .is_some_and(|frame_file| std::path::Path::new(frame_file).ends_with(file))
+            })
+        });
+        if let Some(index) = at_origin {
+            frames.drain(..index);
+        }
+        frames
+    }
+}
+
+/// A frame of an error's stack trace, which [`Error::frames`] returns: a function that was running
+/// when the error was created, or when its panic happened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Frame {
+    /// The function's name, such as `app::orders::create`, or `None` when the binary has no symbols.
+    pub function: Option<String>,
+    /// The source file, as the compiler recorded its path, or `None` without debug info.
+    pub file: Option<String>,
+    /// The line in the source file, or `None` without debug info.
+    pub line: Option<u32>,
+    /// The column in the line, or `None` without debug info.
+    pub column: Option<u32>,
 }
 
 /// What Laravel's own crates read from and configure on an [`Error`].
@@ -532,10 +600,11 @@ impl fmt::Display for Error {
     }
 }
 
-/// Whether a new error or panic records its backtrace for the debug page. Recording costs
-/// microseconds, and only a rendered error resolves its frames.
+/// Whether a new error or panic records its backtrace: for the debug page, or for reporters that read
+/// [`Error::frames`]. Recording costs microseconds, and only a rendered or reported error resolves its frames.
 pub(crate) fn wants_trace() -> bool {
-    crate::context::Context::current().is_some_and(|context| context.config().app.debug)
+    crate::context::Context::current()
+        .is_some_and(|context| context.config().app.debug || context.app().reporter.records_traces())
 }
 
 /// A source file's path for an error's location. A dependency's path starts at its crate's

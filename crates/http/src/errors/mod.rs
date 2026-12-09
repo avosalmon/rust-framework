@@ -4,6 +4,7 @@
 mod boundary;
 mod input;
 mod page;
+pub use laravel_core::error::Frame;
 #[doc(hidden)]
 pub use laravel_core::errors::{panic, report};
 
@@ -117,6 +118,7 @@ pub struct Errors {
     ignored: Vec<Matches>,
     responders: Vec<Responder>,
     dont_flash: Vec<String>,
+    record_traces: bool,
 }
 
 impl Errors {
@@ -129,6 +131,7 @@ impl Errors {
             ignored: Vec::new(),
             responders: Vec::new(),
             dont_flash: Vec::new(),
+            record_traces: false,
         };
         errors.respond(|mut response, error, _request| {
             if let Some(limited) = error.downcast_ref::<TooManyAttempts>() {
@@ -261,6 +264,28 @@ impl Errors {
         self
     }
 
+    /// Record a stack trace for every new error and panic, so reporters can read it with
+    /// [`Error::frames`], such as to send it to an error tracker. Without this, Laravel records
+    /// stack traces only in debug mode.
+    ///
+    /// Recording a stack trace takes microseconds, and turning it into frames happens only when a
+    /// reporter calls [`Error::frames`].
+    ///
+    /// ```
+    /// # use laravel::errors::Errors;
+    /// fn configure(errors: &mut Errors) {
+    ///     errors.record_traces().report_all(|error| {
+    ///         for frame in error.frames() {
+    ///             // Send the frame to your error tracker...
+    ///         }
+    ///     });
+    /// }
+    /// ```
+    pub fn record_traces(&mut self) -> &mut Self {
+        self.record_traces = true;
+        self
+    }
+
     /// Never report errors of a type. The error handler neither logs them nor passes them to
     /// the reporters, but they still render as usual.
     pub fn dont_report<E: StdError + Send + Sync + 'static>(&mut self) -> &mut Self {
@@ -319,6 +344,7 @@ impl fmt::Debug for Errors {
             .field("ignored", &self.ignored.len())
             .field("responders", &self.responders.len())
             .field("dont_flash", &self.dont_flash)
+            .field("record_traces", &self.record_traces)
             .finish_non_exhaustive()
     }
 }
@@ -336,6 +362,7 @@ impl ErrorHandler {
             std::mem::take(&mut errors.statuses),
             std::mem::take(&mut errors.ignored),
             std::mem::take(&mut errors.reporters),
+            errors.record_traces,
         );
 
         Self {
