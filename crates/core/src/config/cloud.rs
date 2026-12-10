@@ -37,8 +37,9 @@ pub struct Cloud {
 #[serde(default)]
 #[non_exhaustive]
 pub struct ErrorMonitoring {
-    /// Whether Laravel skips its own log line for an error once the error's report reaches
-    /// Laravel Cloud. Defaults to `true`.
+    /// Whether Laravel stops reporting an error once its report reaches Laravel Cloud. The
+    /// application's reporters run first either way; stopping means the error isn't also logged.
+    /// Defaults to `true`.
     pub stop: bool,
     /// Whether a request's report includes the request's payload. Defaults to `false`.
     pub capture_request_payload: bool,
