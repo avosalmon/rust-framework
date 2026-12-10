@@ -32,7 +32,7 @@ pub struct Cloud {
 
 /// The error monitoring settings that Laravel Cloud sets as JSON in `LARAVEL_CLOUD_EXCEPTIONS`.
 ///
-/// A setting the JSON leaves out takes the same default as in Laravel's PHP framework.
+/// A setting the JSON leaves out takes its default.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 #[non_exhaustive]
@@ -43,11 +43,14 @@ pub struct ErrorMonitoring {
     pub stop: bool,
     /// Whether a request's report includes the request's payload. Defaults to `false`.
     pub capture_request_payload: bool,
-    /// The request payload fields that reports redact.
+    /// The request payload fields that reports redact. Defaults to `_token`, `password`,
+    /// `password_confirmation`, and `current_password`.
     pub redact_request_payload_fields: Vec<String>,
-    /// The request headers that reports redact.
+    /// The request headers that reports redact. Defaults to `Authorization`, `Cookie`,
+    /// `Proxy-Authorization`, `X-CSRF-TOKEN`, and `X-XSRF-TOKEN`.
     pub redact_headers: Vec<String>,
-    /// The console command arguments and options that reports redact.
+    /// The console command arguments and options that reports redact. Defaults to `token`,
+    /// `password`, `key`, and `secret`.
     pub redact_command_input_fields: Vec<String>,
 }
 
@@ -120,7 +123,7 @@ mod tests {
     }
 
     #[test]
-    fn error_monitoring_settings_laravel_cloud_leaves_out_take_the_php_frameworks_defaults() {
+    fn error_monitoring_settings_laravel_cloud_leaves_out_take_their_defaults() {
         let env = Env::from_iter([("LARAVEL_CLOUD_EXCEPTIONS", r#"{"redact_headers":[]}"#)]);
         let settings = Cloud::from_env(&env).error_monitoring.unwrap();
 
