@@ -1513,7 +1513,6 @@ async fn load_order() -> laravel::Result<String> {
 }
 
 fn traces_app(
-    record_traces: bool,
     cloud_error_monitoring: Option<&str>,
     frames: Arc<Mutex<Vec<Vec<laravel::errors::Frame>>>>,
 ) -> Application {
@@ -1529,18 +1528,18 @@ fn traces_app(
             });
         })
         .with_errors(move |errors, _| {
-            if record_traces {
-                errors.record_traces();
-            }
             errors.report_all(move |error| frames.lock().unwrap().push(error.frames()));
         })
         .create()
 }
 
 #[tokio::test]
-async fn reporters_read_the_frames_of_errors_and_panics_outside_debug_mode() {
+async fn reporters_read_the_frames_of_errors_and_panics_while_laravel_cloud_monitors_errors() {
     let frames = Arc::new(Mutex::new(Vec::new()));
-    let app = traces_app(true, None, Arc::clone(&frames));
+    let app = traces_app(
+        Some(r#"{"stop":false,"capture_request_payload":false,"redact_headers":["authorization"]}"#),
+        Arc::clone(&frames),
+    );
 
     app.get("/order").await.assert_internal_server_error();
     app.get("/report").await.assert_internal_server_error();
@@ -1576,33 +1575,12 @@ async fn reporters_read_the_frames_of_errors_and_panics_outside_debug_mode() {
 #[tokio::test]
 async fn errors_have_no_frames_unless_traces_are_recorded() {
     let frames = Arc::new(Mutex::new(Vec::new()));
-    let app = traces_app(false, None, Arc::clone(&frames));
+    let app = traces_app(None, Arc::clone(&frames));
 
     app.get("/order").await.assert_internal_server_error();
     app.get("/report").await.assert_internal_server_error();
 
     assert_eq!(*frames.lock().unwrap(), [Vec::new(), Vec::new()]);
-}
-
-#[tokio::test]
-async fn laravel_cloud_error_monitoring_records_traces() {
-    let frames = Arc::new(Mutex::new(Vec::new()));
-    let app = traces_app(
-        false,
-        Some(r#"{"stop":false,"capture_request_payload":false,"redact_headers":["authorization"]}"#),
-        Arc::clone(&frames),
-    );
-
-    app.get("/order").await.assert_internal_server_error();
-    app.get("/report").await.assert_internal_server_error();
-
-    let lines: Vec<_> = frames
-        .lock()
-        .unwrap()
-        .iter()
-        .map(|frames| frames.first().and_then(|origin| origin.line))
-        .collect();
-    assert_eq!(lines, [Some(LOAD_ORDER_LINE), Some(PANIC_LINE)]);
 }
 
 const CSP_NONCE: &str = "r4nd0m-n0nce";

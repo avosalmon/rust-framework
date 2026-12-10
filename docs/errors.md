@@ -397,19 +397,17 @@ errors.report_all(|error| {
 });
 ```
 
-To send a failure's stack trace too, call `record_traces`. Laravel then records a stack trace for every new error and panic, outside debug mode too, and `frames()` returns it, starting at the `?` that converted the error or the line that panicked. Each frame has the function's name and, when the binary has debug info, its file, line, and column:
+Laravel records a stack trace for every new error and panic in debug mode, and on Laravel Cloud when error monitoring is on for the environment, which sets the `LARAVEL_CLOUD_EXCEPTIONS` variable. A reporter reads it with `frames()`, starting at the `?` that converted the error or the line that panicked. Each frame has the function's name and, when the binary has debug info, its file, line, and column:
 
 ```rust
-errors.record_traces().report_all(|error| {
+errors.report_all(|error| {
     for frame in error.frames() {
         // frame.function, frame.file, frame.line, frame.column...
     }
 });
 ```
 
-Recording a stack trace takes microseconds. Naming its frames reads the binary's debug info, so `frames()` does that work only for the errors you report. Release builds leave debug info out by default, so add `debug = "limited"` to the `[profile.release]` section of your `Cargo.toml` for files and lines.
-
-On Laravel Cloud, turning on error monitoring for an environment records stack traces for you. Laravel Cloud then sets the `LARAVEL_CLOUD_EXCEPTIONS` variable, and Laravel records traces whenever it's set, so you don't need to call `record_traces`.
+Otherwise, `frames()` returns an empty list. Recording a stack trace takes microseconds. Naming its frames reads the binary's debug info, so `frames()` does that work only for the errors you report. Release builds leave debug info out by default, so add `debug = "limited"` to the `[profile.release]` section of your `Cargo.toml` for files and lines.
 
 If your error tracker integrates with `tracing`, such as Sentry, you don't need a custom reporter. Laravel logs every failure at the `error` level, so [adding the tracker's tracing layer](logging.md#sentry) captures them automatically.
 

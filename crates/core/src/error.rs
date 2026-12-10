@@ -316,8 +316,8 @@ impl Error {
     /// happened, innermost frame first. The frames start at the error's origin, the `?` or the
     /// panic, so the frames of the code that recorded the stack trace are left out.
     ///
-    /// Laravel records stack traces in debug mode, and when the application asks with
-    /// `Errors::record_traces`. Otherwise, the list is empty. Unlike
+    /// Laravel records stack traces in debug mode, and when Laravel Cloud's error monitoring is
+    /// on. Otherwise, the list is empty. Unlike
     /// [`backtrace`](Self::backtrace), it doesn't depend on the `RUST_BACKTRACE` or
     /// `RUST_LIB_BACKTRACE` environment variable.
     ///
