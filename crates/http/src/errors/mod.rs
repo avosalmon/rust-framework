@@ -4,7 +4,6 @@
 mod boundary;
 mod input;
 mod page;
-pub use laravel_core::error::Frame;
 #[doc(hidden)]
 pub use laravel_core::errors::{panic, report};
 
