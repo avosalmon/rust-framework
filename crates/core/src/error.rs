@@ -984,7 +984,7 @@ pub fn report(error: impl Into<Error>) {
     let error = error.into();
 
     match crate::context::Context::current() {
-        Some(context) => context.report(error),
+        Some(context) => crate::errors::report::report_handled(|| context.report(error)),
         None => crate::errors::report::log(&error, false),
     }
 }

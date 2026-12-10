@@ -10,6 +10,7 @@ use axum_core::response::{IntoResponse, Response};
 use http::StatusCode;
 use serde_json::Value;
 
+use super::cloud::CloudReporter;
 use super::panic;
 use crate::error::Error;
 
@@ -70,8 +71,17 @@ pub fn log_rendered(log: impl FnOnce()) {
     CONSOLE_RENDERED.set(false);
 }
 
+/// Reports the errors that `report` reports as handled: the application recovered from them and
+/// reported them itself, rather than letting them fail its work.
+pub fn report_handled(report: impl FnOnce()) {
+    let handled = HANDLED.replace(true);
+    report();
+    HANDLED.set(handled);
+}
+
 thread_local! {
     static CONSOLE_RENDERED: Cell<bool> = const { Cell::new(false) };
+    static HANDLED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Whether the line that this thread is logging is one the console printed already, so
@@ -98,7 +108,7 @@ pub struct Reporter {
     statuses: Vec<(Find, StatusCode)>,
     ignored: Vec<Matches>,
     reporters: Vec<Report>,
-    records_traces: bool,
+    cloud: Option<CloudReporter>,
 }
 
 impl Reporter {
@@ -106,19 +116,20 @@ impl Reporter {
         statuses: Vec<(Find, StatusCode)>,
         ignored: Vec<Matches>,
         reporters: Vec<Report>,
-        records_traces: bool,
+        cloud: Option<CloudReporter>,
     ) -> Self {
         Self {
             statuses,
             ignored,
             reporters,
-            records_traces,
+            cloud,
         }
     }
 
-    /// Whether new errors and panics record their stack traces for the reporters, outside debug mode too.
+    /// Whether new errors and panics record their stack traces for the reporters, outside debug
+    /// mode too, which they do while Laravel Cloud's error monitoring is on.
     pub const fn records_traces(&self) -> bool {
-        self.records_traces
+        self.cloud.is_some()
     }
 
     /// The status the error responds with, and the error whose type gave it, when its type did.
@@ -148,6 +159,14 @@ impl Reporter {
                 log(&panic::into_error(&*panicked), false);
             }
         }
+        // Laravel Cloud's reporter runs after the application's, and may stop the error being logged...
+        if let Some(cloud) = &self.cloud {
+            match panic::catch_unwind_sync(|| cloud.report(error, HANDLED.get())) {
+                Ok(true) if cloud.stops() => return true,
+                Ok(_) => {}
+                Err(panicked) => log(&panic::into_error(&*panicked), false),
+            }
+        }
         log(error, console_rendered);
 
         true
@@ -168,7 +187,7 @@ impl std::fmt::Debug for Reporter {
             .field("statuses", &self.statuses.len())
             .field("ignored", &self.ignored.len())
             .field("reporters", &self.reporters.len())
-            .field("records_traces", &self.records_traces)
+            .field("cloud", &self.cloud.is_some())
             .finish()
     }
 }

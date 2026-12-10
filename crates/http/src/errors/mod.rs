@@ -336,7 +336,7 @@ impl ErrorHandler {
             std::mem::take(&mut errors.statuses),
             std::mem::take(&mut errors.ignored),
             std::mem::take(&mut errors.reporters),
-            config.cloud.error_monitoring.is_some(),
+            laravel_core::errors::cloud::CloudReporter::new(config),
         );
 
         Self {
