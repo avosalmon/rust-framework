@@ -266,7 +266,7 @@ impl Errors {
 
     /// Record a stack trace for every new error and panic, so reporters can read it with
     /// [`Error::frames`], such as to send it to an error tracker. Without this, Laravel records
-    /// stack traces only in debug mode.
+    /// stack traces only in debug mode, and when Laravel Cloud's error monitoring is on.
     ///
     /// Recording a stack trace takes microseconds, and turning it into frames happens only when a
     /// reporter calls [`Error::frames`].
@@ -362,7 +362,7 @@ impl ErrorHandler {
             std::mem::take(&mut errors.statuses),
             std::mem::take(&mut errors.ignored),
             std::mem::take(&mut errors.reporters),
-            errors.record_traces,
+            errors.record_traces || config.cloud.exceptions.is_some(),
         );
 
         Self {

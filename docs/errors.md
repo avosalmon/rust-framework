@@ -409,6 +409,8 @@ errors.record_traces().report_all(|error| {
 
 Recording a stack trace takes microseconds. Naming its frames reads the binary's debug info, so `frames()` does that work only for the errors you report. Release builds leave debug info out by default, so add `debug = "limited"` to the `[profile.release]` section of your `Cargo.toml` for files and lines.
 
+On Laravel Cloud, turning on error monitoring for an environment records stack traces for you. Laravel Cloud then sets the `LARAVEL_CLOUD_EXCEPTIONS` variable, and Laravel records traces whenever it's set, so you don't need to call `record_traces`.
+
 If your error tracker integrates with `tracing`, such as Sentry, you don't need a custom reporter. Laravel logs every failure at the `error` level, so [adding the tracker's tracing layer](logging.md#sentry) captures them automatically.
 
 <a name="ignoring-errors-by-type"></a>
