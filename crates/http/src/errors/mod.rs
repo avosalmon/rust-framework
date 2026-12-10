@@ -362,7 +362,7 @@ impl ErrorHandler {
             std::mem::take(&mut errors.statuses),
             std::mem::take(&mut errors.ignored),
             std::mem::take(&mut errors.reporters),
-            errors.record_traces || config.cloud.exceptions.is_some(),
+            errors.record_traces || config.cloud.error_monitoring.is_some(),
         );
 
         Self {

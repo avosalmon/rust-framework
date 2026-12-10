@@ -14,7 +14,7 @@ use super::Section;
 /// | Field | Variable | Default |
 /// | --- | --- | --- |
 /// | `socket` | `LARAVEL_CLOUD_LOG_SOCKET` | `unix:///tmp/cloud-init.sock` |
-/// | `exceptions` | `LARAVEL_CLOUD_EXCEPTIONS` | `None` |
+/// | `error_monitoring` | `LARAVEL_CLOUD_EXCEPTIONS` | `None` |
 ///
 /// The [`laravel-cloud-socket`](super::logging::LogChannel::laravel_cloud_socket) log channel
 /// writes JSON log lines to this socket.
@@ -27,7 +27,7 @@ pub struct Cloud {
     /// Laravel Cloud's error monitoring settings, when the environment has error monitoring on.
     /// While it's on, new errors and panics record their stack traces for the error reporters.
     #[env("LARAVEL_CLOUD_EXCEPTIONS")]
-    pub exceptions: Option<CloudExceptions>,
+    pub error_monitoring: Option<ErrorMonitoring>,
 }
 
 /// The error monitoring settings that Laravel Cloud sets as JSON in `LARAVEL_CLOUD_EXCEPTIONS`.
@@ -36,7 +36,7 @@ pub struct Cloud {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 #[non_exhaustive]
-pub struct CloudExceptions {
+pub struct ErrorMonitoring {
     /// Whether Laravel skips its own log line for an error once the error's report reaches
     /// Laravel Cloud. Defaults to `true`.
     pub stop: bool,
@@ -50,7 +50,7 @@ pub struct CloudExceptions {
     pub redact_command_input_fields: Vec<String>,
 }
 
-impl Default for CloudExceptions {
+impl Default for ErrorMonitoring {
     fn default() -> Self {
         let strings = |values: &[&str]| values.iter().map(|&value| value.to_owned()).collect();
 
@@ -75,7 +75,7 @@ impl Default for CloudExceptions {
     }
 }
 
-impl FromStr for CloudExceptions {
+impl FromStr for ErrorMonitoring {
     type Err = serde_json::Error;
 
     /// Parses Laravel Cloud's JSON error monitoring settings.
@@ -99,15 +99,15 @@ mod tests {
 
     #[test]
     fn error_monitoring_is_off_unless_laravel_cloud_sets_its_settings() {
-        assert_eq!(Cloud::from_env(&Env::default()).exceptions, None);
+        assert_eq!(Cloud::from_env(&Env::default()).error_monitoring, None);
 
         let env = Env::from_iter([(
             "LARAVEL_CLOUD_EXCEPTIONS",
             r#"{"stop":false,"capture_request_payload":true,"redact_request_payload_fields":["password"],"redact_headers":["authorization","cookie"],"redact_command_input_fields":[]}"#,
         )]);
         assert_eq!(
-            Cloud::from_env(&env).exceptions,
-            Some(CloudExceptions {
+            Cloud::from_env(&env).error_monitoring,
+            Some(ErrorMonitoring {
                 stop: false,
                 capture_request_payload: true,
                 redact_request_payload_fields: vec!["password".to_owned()],
@@ -121,17 +121,17 @@ mod tests {
     #[test]
     fn error_monitoring_settings_laravel_cloud_leaves_out_take_the_php_frameworks_defaults() {
         let env = Env::from_iter([("LARAVEL_CLOUD_EXCEPTIONS", r#"{"redact_headers":[]}"#)]);
-        let exceptions = Cloud::from_env(&env).exceptions.unwrap();
+        let settings = Cloud::from_env(&env).error_monitoring.unwrap();
 
-        assert!(exceptions.stop);
-        assert!(!exceptions.capture_request_payload);
-        assert_eq!(exceptions.redact_headers, Vec::<String>::new());
+        assert!(settings.stop);
+        assert!(!settings.capture_request_payload);
+        assert_eq!(settings.redact_headers, Vec::<String>::new());
         assert_eq!(
-            exceptions.redact_request_payload_fields,
+            settings.redact_request_payload_fields,
             ["_token", "password", "password_confirmation", "current_password"]
         );
         assert_eq!(
-            exceptions.redact_command_input_fields,
+            settings.redact_command_input_fields,
             ["token", "password", "key", "secret"]
         );
     }

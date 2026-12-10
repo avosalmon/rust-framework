@@ -1514,11 +1514,11 @@ async fn load_order() -> laravel::Result<String> {
 
 fn traces_app(
     record_traces: bool,
-    cloud_exceptions: Option<&str>,
+    cloud_error_monitoring: Option<&str>,
     frames: Arc<Mutex<Vec<Vec<laravel::errors::Frame>>>>,
 ) -> Application {
     let mut env = vec![("APP_DEBUG", "false")];
-    env.extend(cloud_exceptions.map(|settings| ("LARAVEL_CLOUD_EXCEPTIONS", settings)));
+    env.extend(cloud_error_monitoring.map(|settings| ("LARAVEL_CLOUD_EXCEPTIONS", settings)));
 
     Application::configure()
         .replace_env(Env::from_iter(env))
