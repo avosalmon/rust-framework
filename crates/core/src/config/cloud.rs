@@ -31,21 +31,48 @@ pub struct Cloud {
 }
 
 /// The error monitoring settings that Laravel Cloud sets as JSON in `LARAVEL_CLOUD_EXCEPTIONS`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+///
+/// A setting the JSON leaves out takes the same default as in Laravel's PHP framework.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default)]
 #[non_exhaustive]
 pub struct CloudExceptions {
-    /// Whether a request's report includes the request's payload.
-    #[serde(default)]
+    /// Whether Laravel skips its own log line for an error once the error's report reaches
+    /// Laravel Cloud. Defaults to `true`.
+    pub stop: bool,
+    /// Whether a request's report includes the request's payload. Defaults to `false`.
     pub capture_request_payload: bool,
     /// The request payload fields that reports redact.
-    #[serde(default)]
     pub redact_request_payload_fields: Vec<String>,
     /// The request headers that reports redact.
-    #[serde(default)]
     pub redact_headers: Vec<String>,
     /// The console command arguments and options that reports redact.
-    #[serde(default)]
     pub redact_command_input_fields: Vec<String>,
+}
+
+impl Default for CloudExceptions {
+    fn default() -> Self {
+        let strings = |values: &[&str]| values.iter().map(|&value| value.to_owned()).collect();
+
+        Self {
+            stop: true,
+            capture_request_payload: false,
+            redact_request_payload_fields: strings(&[
+                "_token",
+                "password",
+                "password_confirmation",
+                "current_password",
+            ]),
+            redact_headers: strings(&[
+                "Authorization",
+                "Cookie",
+                "Proxy-Authorization",
+                "X-CSRF-TOKEN",
+                "X-XSRF-TOKEN",
+            ]),
+            redact_command_input_fields: strings(&["token", "password", "key", "secret"]),
+        }
+    }
 }
 
 impl FromStr for CloudExceptions {
@@ -81,6 +108,7 @@ mod tests {
         assert_eq!(
             Cloud::from_env(&env).exceptions,
             Some(CloudExceptions {
+                stop: false,
                 capture_request_payload: true,
                 redact_request_payload_fields: vec!["password".to_owned()],
                 redact_headers: vec!["authorization".to_owned(), "cookie".to_owned()],
@@ -88,5 +116,23 @@ mod tests {
             })
         );
         env.validate().unwrap();
+    }
+
+    #[test]
+    fn error_monitoring_settings_laravel_cloud_leaves_out_take_the_php_frameworks_defaults() {
+        let env = Env::from_iter([("LARAVEL_CLOUD_EXCEPTIONS", r#"{"redact_headers":[]}"#)]);
+        let exceptions = Cloud::from_env(&env).exceptions.unwrap();
+
+        assert!(exceptions.stop);
+        assert!(!exceptions.capture_request_payload);
+        assert_eq!(exceptions.redact_headers, Vec::<String>::new());
+        assert_eq!(
+            exceptions.redact_request_payload_fields,
+            ["_token", "password", "password_confirmation", "current_password"]
+        );
+        assert_eq!(
+            exceptions.redact_command_input_fields,
+            ["token", "password", "key", "secret"]
+        );
     }
 }
