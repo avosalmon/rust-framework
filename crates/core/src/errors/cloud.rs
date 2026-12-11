@@ -11,7 +11,7 @@ use crate::context::{Context, Internals as _, RequestState};
 use crate::error::{Error, Frame};
 use crate::foundation::cloud::Socket;
 
-/// Sends each reported error to Laravel Cloud as an `exception` event, one JSON line written to
+/// Sends each reported error to Laravel Cloud as a `rust_error` event, one JSON line written to
 /// Laravel Cloud's socket.
 #[derive(Debug)]
 pub struct CloudReporter {
@@ -53,7 +53,7 @@ impl CloudReporter {
 
         // `_cloud_event` comes first: Laravel Cloud picks events out of the socket by that prefix...
         let mut event = json!({
-            "_cloud_event": "exception",
+            "_cloud_event": "rust_error",
             "id": crate::str::uuid7().to_string(),
             "timestamp": crate::clock::system_timestamp().strftime("%Y-%m-%d %H:%M:%S%.6f").to_string(),
             "laravel_context": context.as_ref().map(|context| context.values().logged.clone()).unwrap_or_default(),

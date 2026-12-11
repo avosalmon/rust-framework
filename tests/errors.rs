@@ -1638,7 +1638,7 @@ fn received(lines: &Mutex<Vec<String>>, count: usize) -> Vec<serde_json::Value> 
             assert!(
                 lines
                     .iter()
-                    .all(|line| line.starts_with(r#"{"_cloud_event":"exception","#)),
+                    .all(|line| line.starts_with(r#"{"_cloud_event":"rust_error","#)),
                 "{lines:#?}"
             );
             return lines.iter().map(|line| serde_json::from_str(line).unwrap()).collect();
