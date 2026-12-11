@@ -66,9 +66,8 @@ impl CloudReporter {
         event["user_id"] = Value::Null;
         event["handled"] = handled.into();
         event["type"] = error.type_name().into();
-        // Only the error's own message, since `causes` lists the messages of its causes...
+        // Only the error's own message, without the messages of its causes.
         event["message"] = error.chain().next().map(ToString::to_string).unwrap_or_default().into();
-        event["causes"] = error.chain().skip(1).map(|cause| cause.to_string()).collect();
         event["trace"] = error.frames().iter().map(|frame| self.frame(frame)).collect();
 
         event

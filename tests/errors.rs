@@ -1677,13 +1677,11 @@ async fn laravel_cloud_receives_reported_errors_with_their_request() {
             "handled",
             "type",
             "message",
-            "causes",
             "trace"
         ]
     );
     assert_eq!(failed["type"], type_name::<std::io::Error>());
     assert_eq!(failed["message"], "charge failed");
-    assert_eq!(failed["causes"], json!(["gateway timed out"]));
     assert_eq!(failed["trace"][0]["file"], "tests/errors.rs", "{failed:#}");
     assert_eq!(failed["trace"][0]["in_app"], true);
     // A dependency from crates.io is outside the application, and its file starts at its crate...
