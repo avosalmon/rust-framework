@@ -397,19 +397,21 @@ errors.report_all(|error| {
 });
 ```
 
-Laravel records a stack trace for every new error and panic in debug mode, and on Laravel Cloud when error monitoring is on for the environment, which sets the `LARAVEL_CLOUD_EXCEPTIONS` variable. A reporter reads it with `frames()`, starting at the `?` that converted the error or the line that panicked. Each frame has the function's name and, when the binary has debug info, its file, line, and column:
+By default, Laravel captures stack traces only when `APP_DEBUG=true`. If your error reporter needs stack traces in production, enable `capture_backtraces` inside `with_errors` and read the frames with `error.frames()`:
 
 ```rust
-errors.report_all(|error| {
-    for frame in error.frames() {
-        // frame.function, frame.file, frame.line, frame.column...
-    }
-});
+errors
+    .capture_backtraces(true)
+    .report_all(|error| {
+        let frames = error.frames();
+
+        // ...
+    });
 ```
 
-Otherwise, `frames()` returns an empty list. Recording a stack trace takes microseconds. Naming its frames reads the binary's debug info, so `frames()` does that work only for the errors you report. Release builds leave debug info out by default, so add `debug = "limited"` to the `[profile.release]` section of your `Cargo.toml` for files and lines.
+Laravel captures backtraces only for `5xx` failures and caught panics, skips `4xx` client errors, and keeps stack traces out of HTTP responses while `APP_DEBUG=false`. To include source file names and line numbers in release builds, add `debug = "line-tables-only"` under `[profile.release]` in your `Cargo.toml`.
 
-On Laravel Cloud, turning on error monitoring for an environment also sends every reported failure to the environment's Issues page, with its stack trace and, for a request, its method, URL, route, and headers. Laravel sends it after your own reporters run, so they still receive every failure. Laravel Cloud's settings for the environment decide which headers are redacted and whether a failure Laravel Cloud receives is also logged.
+On Laravel Cloud, turning on error monitoring for an environment sets the `LARAVEL_CLOUD_EXCEPTIONS` variable, which turns `capture_backtraces` on without any change to your application. It also sends every reported failure to the environment's Issues page, with its stack trace and, for a request, its method, URL, route, and headers. Laravel sends it after your own reporters run, so they still receive every failure. Laravel Cloud's settings for the environment decide which headers are redacted and whether a failure Laravel Cloud receives is also logged.
 
 If your error tracker integrates with `tracing`, such as Sentry, you don't need a custom reporter. Laravel logs every failure at the `error` level, so [adding the tracker's tracing layer](logging.md#sentry) captures them automatically.
 
@@ -498,7 +500,7 @@ Inside reporters, responders, and tests, you may inspect a `laravel::Error` with
 | `downcast_ref::<PaymentError>()` | The underlying `PaymentError`, if it is one. |
 | `chain()` | Its context messages, followed by the error and its causes. |
 | `location()` | Where it was created (for example, `src/http/handlers/orders.rs:42:31`). |
-| `frames()` | Its stack trace, when Laravel [recorded one](#reporting-errors). |
+| `frames()` | Structured stack `Frame` values (`function`, `file`, `line`, `column`, `in_app`), most recent call first, or a single frame from `location()`. |
 
 <a name="testing-errors"></a>
 ## Testing errors

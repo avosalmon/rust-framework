@@ -127,15 +127,15 @@ impl CloudReporter {
         redacted
     }
 
-    /// A frame as Laravel Cloud stores it, with the file relative to the application's root and
-    /// whether the frame is the application's own code.
+    /// A frame as Laravel Cloud stores it, with the application's files relative to its root.
     fn frame(&self, frame: &Frame) -> Value {
         let mut value = json!({});
-        let mut in_app = false;
         if let Some(file) = &frame.file {
-            let (file, app) = self.locate(file);
+            // The compiler may record an application file as an absolute path under its root...
+            let file = Path::new(file)
+                .strip_prefix(&self.base_path)
+                .map_or_else(|_| file.clone(), |path| path.to_string_lossy().into_owned());
             value["file"] = file.into();
-            in_app = app;
         }
         if let Some(line) = frame.line {
             value["line"] = line.into();
@@ -146,27 +146,9 @@ impl CloudReporter {
         if let Some(function) = &frame.function {
             value["function"] = function.as_str().into();
         }
-        value["in_app"] = in_app.into();
+        value["in_app"] = frame.in_app.into();
 
         value
-    }
-
-    /// The file as Laravel Cloud shows it, and whether it's the application's own: the
-    /// application's files relative to its root, as `src/routes/api.rs`, and a dependency's files
-    /// from its crate, as `laravel-rust-http-0.3.0/src/routing/handler.rs`.
-    ///
-    /// The compiler records the application's files relative to its root or as absolute paths
-    /// under it, and every dependency's and the standard library's as absolute paths outside it.
-    fn locate(&self, file: &str) -> (String, bool) {
-        let path = Path::new(file);
-        if path.is_relative() {
-            return (file.to_owned(), true);
-        }
-
-        path.strip_prefix(&self.base_path).map_or_else(
-            |_| (crate::error::source_path(file).to_owned(), false),
-            |path| (path.to_string_lossy().into_owned(), true),
-        )
     }
 }
 

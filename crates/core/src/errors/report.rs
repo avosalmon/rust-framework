@@ -108,6 +108,7 @@ pub struct Reporter {
     statuses: Vec<(Find, StatusCode)>,
     ignored: Vec<Matches>,
     reporters: Vec<Report>,
+    capture_backtraces: bool,
     cloud: Option<CloudReporter>,
 }
 
@@ -116,20 +117,29 @@ impl Reporter {
         statuses: Vec<(Find, StatusCode)>,
         ignored: Vec<Matches>,
         reporters: Vec<Report>,
+        capture_backtraces: bool,
         cloud: Option<CloudReporter>,
     ) -> Self {
         Self {
             statuses,
             ignored,
             reporters,
+            capture_backtraces,
             cloud,
         }
     }
 
-    /// Whether new errors and panics record their stack traces for the reporters, outside debug
-    /// mode too, which they do while Laravel Cloud's error monitoring is on.
-    pub const fn records_traces(&self) -> bool {
-        self.cloud.is_some()
+    /// Whether new server errors and panics capture an unresolved backtrace outside debug mode:
+    /// when the application asks for them, or while Laravel Cloud's error monitoring is on.
+    #[must_use]
+    pub const fn capture_backtraces(&self) -> bool {
+        self.capture_backtraces || self.cloud.is_some()
+    }
+
+    /// Whether `error`'s type was registered with `dont_report`.
+    #[must_use]
+    pub(crate) fn is_ignored(&self, error: &Error) -> bool {
+        self.ignored.iter().any(|ignored| ignored(error))
     }
 
     /// The status the error responds with, and the error whose type gave it, when its type did.
@@ -149,7 +159,7 @@ impl Reporter {
     }
 
     pub fn report_with(&self, error: &Error, status: StatusCode, console_rendered: bool) -> bool {
-        if !status.is_server_error() || self.ignored.iter().any(|ignored| ignored(error)) {
+        if !status.is_server_error() || self.is_ignored(error) {
             return false;
         }
 
@@ -187,6 +197,7 @@ impl std::fmt::Debug for Reporter {
             .field("statuses", &self.statuses.len())
             .field("ignored", &self.ignored.len())
             .field("reporters", &self.reporters.len())
+            .field("capture_backtraces", &self.capture_backtraces)
             .field("cloud", &self.cloud.is_some())
             .finish()
     }
