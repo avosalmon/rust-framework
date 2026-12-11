@@ -56,7 +56,6 @@ impl CloudReporter {
             "_cloud_event": "exception",
             "id": crate::str::uuid7().to_string(),
             "timestamp": crate::clock::system_timestamp().strftime("%Y-%m-%d %H:%M:%S%.6f").to_string(),
-            "exception_context": {},
             "laravel_context": context.as_ref().map(|context| context.values().logged.clone()).unwrap_or_default(),
         });
         if let Some(request) = request {
@@ -66,16 +65,11 @@ impl CloudReporter {
         }
         event["user_id"] = Value::Null;
         event["handled"] = handled.into();
-        event["class"] = error.type_name().into();
-        event["code"] = "".into();
-        // Only the error's own message, since `previous` lists its causes...
+        event["type"] = error.type_name().into();
+        // Only the error's own message, since `causes` lists the messages of its causes...
         event["message"] = error.chain().next().map(ToString::to_string).unwrap_or_default().into();
+        event["causes"] = error.chain().skip(1).map(|cause| cause.to_string()).collect();
         event["trace"] = error.frames().iter().map(|frame| self.frame(frame)).collect();
-        event["previous"] = error
-            .chain()
-            .skip(1)
-            .map(|cause| json!({ "class": "", "code": "", "message": cause.to_string(), "trace": [] }))
-            .collect();
 
         event
     }
@@ -134,11 +128,15 @@ impl CloudReporter {
         redacted
     }
 
-    /// A frame as Laravel Cloud stores it, with the file relative to the application's root.
+    /// A frame as Laravel Cloud stores it, with the file relative to the application's root and
+    /// whether the frame is the application's own code.
     fn frame(&self, frame: &Frame) -> Value {
         let mut value = json!({});
+        let mut in_app = false;
         if let Some(file) = &frame.file {
-            value["file"] = self.relative(file).into();
+            let (file, app) = self.locate(file);
+            value["file"] = file.into();
+            in_app = app;
         }
         if let Some(line) = frame.line {
             value["line"] = line.into();
@@ -149,16 +147,26 @@ impl CloudReporter {
         if let Some(function) = &frame.function {
             value["function"] = function.as_str().into();
         }
+        value["in_app"] = in_app.into();
 
         value
     }
 
-    /// The application's own files relative to its root, as `src/routes/api.rs`, and a
-    /// dependency's files from its crate, as `laravel-rust-http-0.3.0/src/routing/handler.rs`.
-    fn relative(&self, file: &str) -> String {
-        Path::new(file).strip_prefix(&self.base_path).map_or_else(
-            |_| crate::error::source_path(file).to_owned(),
-            |path| path.to_string_lossy().into_owned(),
+    /// The file as Laravel Cloud shows it, and whether it's the application's own: the
+    /// application's files relative to its root, as `src/routes/api.rs`, and a dependency's files
+    /// from its crate, as `laravel-rust-http-0.3.0/src/routing/handler.rs`.
+    ///
+    /// The compiler records the application's files relative to its root or as absolute paths
+    /// under it, and every dependency's and the standard library's as absolute paths outside it.
+    fn locate(&self, file: &str) -> (String, bool) {
+        let path = Path::new(file);
+        if path.is_relative() {
+            return (file.to_owned(), true);
+        }
+
+        path.strip_prefix(&self.base_path).map_or_else(
+            |_| (crate::error::source_path(file).to_owned(), false),
+            |path| (path.to_string_lossy().into_owned(), true),
         )
     }
 }

@@ -1663,14 +1663,37 @@ async fn laravel_cloud_receives_reported_errors_with_their_request() {
 
     let events = received(&lines, 2);
     let failed = &events[0];
-    assert_eq!(failed["class"], type_name::<std::io::Error>());
-    assert_eq!(failed["message"], "charge failed");
-    assert_eq!(failed["code"], "");
     assert_eq!(
-        failed["previous"],
-        json!([{ "class": "", "code": "", "message": "gateway timed out", "trace": [] }])
+        failed.as_object().unwrap().keys().collect::<Vec<_>>(),
+        [
+            "_cloud_event",
+            "id",
+            "timestamp",
+            "laravel_context",
+            "trace_id",
+            "execution_type",
+            "execution_context",
+            "user_id",
+            "handled",
+            "type",
+            "message",
+            "causes",
+            "trace"
+        ]
     );
+    assert_eq!(failed["type"], type_name::<std::io::Error>());
+    assert_eq!(failed["message"], "charge failed");
+    assert_eq!(failed["causes"], json!(["gateway timed out"]));
     assert_eq!(failed["trace"][0]["file"], "tests/errors.rs", "{failed:#}");
+    assert_eq!(failed["trace"][0]["in_app"], true);
+    // A dependency from crates.io is outside the application, and its file starts at its crate...
+    let tokio = failed["trace"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|frame| frame["file"].as_str().is_some_and(|file| file.starts_with("tokio-")))
+        .unwrap_or_else(|| panic!("no tokio frame: {failed:#}"));
+    assert_eq!(tokio["in_app"], false, "{tokio:#}");
     assert_eq!(failed["trace"][0]["line"], CHARGE_ORDER_LINE);
     // Where `laravel::Error::from(` starts on its line...
     assert_eq!(failed["trace"][0]["column"], 9, "{failed:#}");
