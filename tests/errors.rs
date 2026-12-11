@@ -1672,6 +1672,8 @@ async fn laravel_cloud_receives_reported_errors_with_their_request() {
     );
     assert_eq!(failed["trace"][0]["file"], "tests/errors.rs", "{failed:#}");
     assert_eq!(failed["trace"][0]["line"], CHARGE_ORDER_LINE);
+    // Where `laravel::Error::from(` starts on its line...
+    assert_eq!(failed["trace"][0]["column"], 9, "{failed:#}");
     assert!(
         failed["trace"][0]["function"]
             .as_str()

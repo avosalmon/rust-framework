@@ -143,6 +143,9 @@ impl CloudReporter {
         if let Some(line) = frame.line {
             value["line"] = line.into();
         }
+        if let Some(column) = frame.column {
+            value["column"] = column.into();
+        }
         if let Some(function) = &frame.function {
             value["function"] = function.as_str().into();
         }
