@@ -1548,11 +1548,7 @@ async fn reporters_read_the_frames_of_errors_and_panics_while_laravel_cloud_moni
     let origins: Vec<_> = frames
         .iter()
         .map(|frames| {
-            // A panic's trace may start in the standard library's code, which has no file...
-            let origin = frames
-                .iter()
-                .find(|frame| frame.file.is_some())
-                .expect("the report has frames with files");
+            let origin = frames.first().expect("the report has frames");
             (
                 origin
                     .file
