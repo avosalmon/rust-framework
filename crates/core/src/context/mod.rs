@@ -206,7 +206,7 @@ pub struct RequestState {
     current_route: OnceLock<Arc<dyn Any + Send + Sync>>,
     boundary_snapshot: OnceLock<Arc<http::request::Parts>>,
     boundary_snapshot_clean: AtomicBool,
-    referer: Option<String>,
+    referer: Mutex<Option<String>>,
     broadcast_socket: Option<String>,
     cloud_request_id: Option<String>,
     /// Whether the request has the `X-Inertia` header.
@@ -221,15 +221,14 @@ struct ColdRequestState {
     locals: Locals,
 }
 
-type FormMap = Arc<serde_json::Map<String, serde_json::Value>>;
+type FormMap = serde_json::Map<String, serde_json::Value>;
 
 /// A request's form input, built only once something flashes it, alongside a lightweight lookup
 /// for the submitted `_form` name so error rendering doesn't convert the whole body just to read
 /// one field.
 struct FormInput {
     submitted_form: Box<dyn Fn() -> Option<String> + Send + Sync>,
-    make: Mutex<Option<Box<dyn FnOnce() -> FormMap + Send>>>,
-    made: OnceLock<FormMap>,
+    make: Box<dyn Fn() -> FormMap + Send + Sync>,
 }
 
 impl std::fmt::Debug for RequestState {
@@ -257,10 +256,12 @@ impl RequestState {
             current_route: OnceLock::new(),
             boundary_snapshot: OnceLock::new(),
             boundary_snapshot_clean: AtomicBool::new(false),
-            referer: headers
-                .get(http::header::REFERER)
-                .and_then(|value| value.to_str().ok())
-                .map(str::to_owned),
+            referer: Mutex::new(
+                headers
+                    .get(http::header::REFERER)
+                    .and_then(|value| value.to_str().ok())
+                    .map(str::to_owned),
+            ),
             broadcast_socket: headers
                 .get(X_SOCKET_ID)
                 .map(|value| value.to_str().unwrap_or_default().to_owned()),
@@ -350,9 +351,10 @@ impl RequestState {
         self.current_route.get()
     }
 
-    /// Record the outer `ResponseBoundary`'s snapshot of the request parts.
-    pub fn set_boundary_snapshot(&self, parts: Arc<http::request::Parts>) {
-        let _ = self.boundary_snapshot.set(parts);
+    /// Record the outer `ResponseBoundary`'s snapshot of the request parts, returning `true` when
+    /// this call recorded the first snapshot.
+    pub fn set_boundary_snapshot(&self, parts: Arc<http::request::Parts>) -> bool {
+        self.boundary_snapshot.set(parts).is_ok()
     }
 
     /// The outer `ResponseBoundary`'s snapshot of the request parts, if recorded.
@@ -373,8 +375,17 @@ impl RequestState {
         self.boundary_snapshot_clean.load(Ordering::Relaxed) && self.boundary_snapshot.get().is_some()
     }
 
-    pub fn referer(&self) -> Option<&str> {
-        self.referer.as_deref()
+    pub fn referer(&self) -> Option<String> {
+        self.referer.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Updates the request's `Referer` as middleware left it, so rewriting or removing the header
+    /// changes where `Redirect::back()` leads.
+    pub fn set_referer(&self, referer: Option<&str>) {
+        let mut current = self.referer.lock().unwrap_or_else(PoisonError::into_inner);
+        if current.as_deref() != referer {
+            *current = referer.map(str::to_owned);
+        }
     }
 
     /// The `X-Socket-ID` header, which names the browser's broadcast connection.
@@ -393,7 +404,7 @@ impl RequestState {
     }
 
     /// The input the request's form was validated from, which a failed validation flashes.
-    pub fn form_input(&self) -> Option<Arc<serde_json::Map<String, serde_json::Value>>> {
+    pub fn form_input(&self) -> Option<FormMap> {
         let input = self
             .cold
             .get()?
@@ -401,12 +412,7 @@ impl RequestState {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()?;
-        let made = input.made.get_or_init(|| {
-            let make = input.make.lock().unwrap_or_else(PoisonError::into_inner).take();
-            make.map_or_else(Default::default, |make| make())
-        });
-
-        Some(Arc::clone(made))
+        Some((input.make)())
     }
 
     /// The request's submitted `_form` field, read without converting the whole body to JSON.
@@ -425,19 +431,20 @@ impl RequestState {
     pub fn set_form_input(
         &self,
         submitted_form: impl Fn() -> Option<String> + Send + Sync + 'static,
-        input: impl FnOnce() -> Arc<serde_json::Map<String, serde_json::Value>> + Send + 'static,
+        input: impl Fn() -> FormMap + Send + Sync + 'static,
     ) {
         let input = FormInput {
             submitted_form: Box::new(submitted_form),
-            make: Mutex::new(Some(Box::new(input))),
-            made: OnceLock::new(),
+            make: Box::new(input),
         };
-        *self
+        let previous = self
             .cold
             .get_or_init(Box::default)
             .input
             .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(input));
+            .unwrap_or_else(PoisonError::into_inner)
+            .replace(Arc::new(input));
+        drop(previous);
     }
 
     /// The request's own `T`, created the first time it's asked for. The session keeps the
@@ -640,8 +647,9 @@ pub trait Internals: Sized {
     /// A guard for background work, which shutdown waits for. `None` once shutdown no longer waits.
     fn background(&self) -> Option<Background>;
 
-    /// A guard for work that runs after a database transaction commits, which shutdown waits for.
-    #[cfg(feature = "database")]
+    /// A guard for work that must finish after what it follows already happened, such as callbacks
+    /// for a committed transaction or releasing a dropped cache lock. Admitted until the shutdown
+    /// cut-off, and awaited by shutdown.
     fn committed_work(&self) -> Option<Background>;
 
     /// The kind of process that runs the application, or `None` before a server, worker, or
@@ -781,7 +789,6 @@ impl Internals for Context {
         self.state.app.shutdown.background()
     }
 
-    #[cfg(feature = "database")]
     fn committed_work(&self) -> Option<Background> {
         self.state.app.shutdown.committed()
     }
