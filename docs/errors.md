@@ -414,8 +414,6 @@ Laravel captures backtraces only for `5xx` failures and caught panics, skips `4x
 
 On Laravel Cloud, turning on error monitoring for an environment sets the `LARAVEL_CLOUD_EXCEPTIONS` variable, which turns `capture_backtraces` on without any change to your application. It also sends every reported failure to the environment's Issues page, with its stack trace and, for a request, its method, URL, route, and headers. Laravel sends it after your own reporters run, so they still receive every failure. Laravel Cloud's settings for the environment decide which headers are redacted and whether a failure Laravel Cloud receives is also logged.
 
-If your error tracker integrates with `tracing`, such as Sentry, you don't need a custom reporter. Laravel logs every failure at the `error` level, so [adding the tracker's tracing layer](logging.md#sentry) captures them automatically.
-
 <a name="ignoring-errors-by-type"></a>
 ### Ignoring errors by type
 
