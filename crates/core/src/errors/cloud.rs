@@ -89,7 +89,13 @@ impl CloudReporter {
             context["headers"] = Value::Object(self.headers(&parts.headers));
         }
         if let Some(path) = request.route() {
+            // The same fields as a Laravel route, without a name: a route is named by its handler...
             context["route"] = json!({ "path": path });
+            if let Some(details) = request.route_details() {
+                context["route"]["methods"] = details.methods.clone().into();
+                context["route"]["domain"] = details.domain.clone().into();
+                context["route"]["action"] = details.handler.clone().into();
+            }
         }
 
         context

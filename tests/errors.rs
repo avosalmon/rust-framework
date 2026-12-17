@@ -1737,7 +1737,16 @@ async fn laravel_cloud_receives_reported_errors_with_their_request() {
     let request = &failed["execution_context"];
     assert_eq!(request["method"], "POST");
     assert_eq!(request["url"], "http://localhost/orders/7?coupon=spring");
-    assert_eq!(request["route"], json!({ "path": "/orders/{order}" }));
+    assert_eq!(
+        request["route"],
+        json!({
+            "path": "/orders/{order}",
+            "methods": ["POST"],
+            "domain": null,
+            "action": format!("{}::charge_order", module_path!()),
+        }),
+        "{request:#}"
+    );
     assert_eq!(
         request["headers"]["authorization"],
         json!(["Bearer [12 bytes redacted]"])
