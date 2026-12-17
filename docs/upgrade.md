@@ -6,8 +6,8 @@ When upgrading across multiple versions, apply each version section between your
 
 ---
 
-<a name="unreleased"></a>
-## Unreleased
+<a name="v0-4-0"></a>
+## v0.4.0
 
 ### Breaking API changes
 
