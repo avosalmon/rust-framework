@@ -2,6 +2,9 @@
 //! environment's Issues page.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, SyncSender};
 
 use serde_json::{Map, Value, json};
 
@@ -11,23 +14,48 @@ use crate::context::{Context, Internals as _, RequestState};
 use crate::error::{Error, Frame};
 use crate::foundation::cloud::Socket;
 
+/// How many events can wait for the socket before new ones are dropped.
+const QUEUE: usize = 1024;
+
 /// Sends each reported error to Laravel Cloud as a `error` event, one JSON line written to
-/// Laravel Cloud's socket.
+/// Laravel Cloud's socket by a background thread, so a slow socket never holds up the work that
+/// reported the error.
 #[derive(Debug)]
 pub struct CloudReporter {
-    socket: Socket,
+    lines: SyncSender<String>,
+    /// Whether the background thread's last write reached the socket.
+    reachable: Arc<AtomicBool>,
     settings: ErrorMonitoring,
     base_path: PathBuf,
 }
 
 impl CloudReporter {
     /// The reporter, when Laravel Cloud's error monitoring is on for the environment.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the operating system can't start the thread that writes to the socket.
     pub fn new(config: &Config) -> Option<Self> {
         let settings = config.cloud.error_monitoring.clone()?;
         let base_path = std::path::absolute(&config.app.base_path).unwrap_or_else(|_| config.app.base_path.clone());
 
+        let socket = Socket::new(&config.cloud.socket);
+        let (lines, queued) = mpsc::sync_channel::<String>(QUEUE);
+        let reachable = Arc::new(AtomicBool::new(true));
+        let written = Arc::clone(&reachable);
+        // The thread ends once the reporter is dropped and the queue is empty.
+        std::thread::Builder::new()
+            .name("laravel-cloud-errors".to_owned())
+            .spawn(move || {
+                for line in queued {
+                    written.store(socket.send(line.as_bytes()).is_ok(), Ordering::Relaxed);
+                }
+            })
+            .expect("failed to start the thread that sends errors to Laravel Cloud");
+
         Some(Self {
-            socket: Socket::new(&config.cloud.socket),
+            lines,
+            reachable,
             settings,
             base_path,
         })
@@ -39,12 +67,13 @@ impl CloudReporter {
         self.settings.stop
     }
 
-    /// Sends the error to Laravel Cloud, and returns whether the socket received it.
+    /// Queues the error for Laravel Cloud, and returns whether Laravel Cloud should receive it: the
+    /// queue had room and the last write reached the socket.
     pub fn report(&self, error: &Error, handled: bool) -> bool {
         let mut line = self.event(error, handled).to_string();
         line.push('\n');
 
-        self.socket.send(line.as_bytes()).is_ok()
+        self.lines.try_send(line).is_ok() && self.reachable.load(Ordering::Relaxed)
     }
 
     fn event(&self, error: &Error, handled: bool) -> Value {
