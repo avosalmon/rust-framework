@@ -1646,12 +1646,20 @@ fn monitored_app(settings: &str) -> (Application, Arc<Mutex<Vec<String>>>) {
             ("APP_DEBUG", "false"),
             ("LARAVEL_CLOUD_LOG_SOCKET", socket.as_str()),
             ("LARAVEL_CLOUD_EXCEPTIONS", settings),
+            ("APP_KEY", "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s="),
         ]))
         .with_routing(|routing, _| {
-            routing.routes(|route: &mut Router| {
-                route.post("/orders/{order}", charge_order);
-                route.get("/recover", recover);
-            });
+            routing
+                .routes(|route: &mut Router| {
+                    route.post("/orders/{order}", charge_order);
+                    route.get("/recover", recover);
+                })
+                .web(|route: &mut Router| {
+                    route.get("/oversized-session", |session: laravel::session::Session| async move {
+                        session.put("notes", "x".repeat(5000));
+                        "saved"
+                    });
+                });
         })
         .create();
 
@@ -1664,9 +1672,7 @@ fn received(lines: &Mutex<Vec<String>>, count: usize) -> Vec<serde_json::Value> 
         let lines = lines.lock().unwrap();
         if lines.len() >= count {
             assert!(
-                lines
-                    .iter()
-                    .all(|line| line.starts_with(r#"{"_cloud_event":"error","#)),
+                lines.iter().all(|line| line.starts_with(r#"{"_cloud_event":"error","#)),
                 "{lines:#?}"
             );
             return lines.iter().map(|line| serde_json::from_str(line).unwrap()).collect();
@@ -1764,6 +1770,21 @@ async fn laravel_cloud_receives_reported_errors_with_their_request() {
 
     // With `stop` off, Laravel still logs what it sends...
     assert_eq!(logs.report()["fields"]["message"], "charge failed: gateway timed out");
+}
+
+#[tokio::test]
+async fn errors_laravel_reports_by_itself_reach_laravel_cloud_as_unhandled() {
+    let (app, lines) = monitored_app("{}");
+
+    // Browsers ignore a session cookie this large, so Laravel reports it and still responds...
+    app.get("/oversized-session").await.assert_ok();
+
+    let event = &received(&lines, 1)[0];
+    assert!(
+        event["message"].as_str().unwrap().contains("session cookie"),
+        "{event:#}"
+    );
+    assert_eq!(event["handled"], false, "{event:#}");
 }
 
 #[tokio::test]

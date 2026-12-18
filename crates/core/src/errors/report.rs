@@ -71,12 +71,33 @@ pub fn log_rendered(log: impl FnOnce()) {
     CONSOLE_RENDERED.set(false);
 }
 
-/// Reports the errors that `report` reports as handled: the application recovered from them and
-/// reported them itself, rather than letting them fail its work.
-pub fn report_handled(report: impl FnOnce()) {
-    let handled = HANDLED.replace(true);
-    report();
-    HANDLED.set(handled);
+/// Reports `error` in the current context, or only logs it outside one. `handled` says whether the
+/// application recovered from the error and reported it itself, rather than the error failing its
+/// work.
+pub(crate) fn report_in_context(error: Error, handled: bool) {
+    use crate::context::Internals as _;
+
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            HANDLED.set(self.0);
+        }
+    }
+
+    let Some(context) = crate::context::Context::current() else {
+        return log(&error, false);
+    };
+    // Restored even when reporting panics, so later errors on this thread aren't marked handled.
+    let _restore = Restore(HANDLED.replace(handled));
+    context.report(error);
+}
+
+/// Reports an error that Laravel recovered from by itself, such as a failed event listener. Unlike
+/// [`report`](crate::report), the application didn't handle it, so the report doesn't mark it as
+/// handled.
+#[track_caller]
+pub fn report_from_framework(error: impl Into<Error>) {
+    report_in_context(error.into(), false);
 }
 
 thread_local! {

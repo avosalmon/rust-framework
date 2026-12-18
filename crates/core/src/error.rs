@@ -1220,12 +1220,7 @@ impl<T> OrAbort<T> for Option<T> {
 /// [`Context`](crate::context::Context), `report` only logs the error.
 #[track_caller]
 pub fn report(error: impl Into<Error>) {
-    let error = error.into();
-
-    match crate::context::Context::current() {
-        Some(context) => crate::errors::report::report_handled(|| context.report(error)),
-        None => crate::errors::report::log(&error, false),
-    }
+    crate::errors::report::report_in_context(error.into(), true);
 }
 
 #[cfg(test)]
