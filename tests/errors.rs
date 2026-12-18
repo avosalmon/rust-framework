@@ -1683,6 +1683,7 @@ async fn laravel_cloud_receives_reported_errors_with_their_request() {
     let (logs, _guard) = crate::support::Lines::capture();
 
     app.post("/orders/7?coupon=spring")
+        .with_ip([203, 0, 113, 7])
         .header("authorization", "Bearer secret-token")
         .header("cloud-request-id", "0197d1b0-7e5c-7a1f-9c43-2b6f0e8d4a11")
         .await
@@ -1737,6 +1738,7 @@ async fn laravel_cloud_receives_reported_errors_with_their_request() {
     let request = &failed["execution_context"];
     assert_eq!(request["method"], "POST");
     assert_eq!(request["url"], "http://localhost/orders/7?coupon=spring");
+    assert_eq!(request["ip"], "203.0.113.7");
     assert_eq!(
         request["route"],
         json!({

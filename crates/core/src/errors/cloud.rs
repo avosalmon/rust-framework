@@ -84,6 +84,7 @@ impl CloudReporter {
         let mut context = json!({
             "method": request.method().as_str(),
             "url": url,
+            "ip": request.client_ip().map(|ip| ip.to_string()),
         });
         if let Some(parts) = request.boundary_snapshot() {
             context["headers"] = Value::Object(self.headers(&parts.headers));

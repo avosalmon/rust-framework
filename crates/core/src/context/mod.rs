@@ -8,6 +8,7 @@ mod values;
 
 use std::any::Any;
 use std::fmt;
+use std::net::IpAddr;
 use std::panic::Location;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
@@ -215,6 +216,7 @@ pub struct RouteDetails {
 
 pub struct RequestState {
     id: Option<http::HeaderValue>,
+    client_ip: Option<IpAddr>,
     method: http::Method,
     origin: LazyOrigin,
     /// The request's URI, cloned cheaply via its reference-counted bytes.
@@ -267,6 +269,7 @@ impl RequestState {
 
         Self {
             id: None,
+            client_ip: None,
             method: request.method().clone(),
             origin: origin.into(),
             uri: request.uri().clone(),
@@ -300,6 +303,18 @@ impl RequestState {
     pub fn with_id(mut self, id: http::HeaderValue) -> Self {
         self.id = Some(id);
         self
+    }
+
+    /// Attach the client's address, as `Request::ip()` resolves it behind trusted proxies.
+    #[must_use]
+    pub fn with_client_ip(mut self, ip: IpAddr) -> Self {
+        self.client_ip = (!ip.is_unspecified()).then_some(ip);
+        self
+    }
+
+    /// The client's address, when the kernel knows it.
+    pub fn client_ip(&self) -> Option<IpAddr> {
+        self.client_ip
     }
 
     /// The request's ID, when the kernel generated or accepted one.
